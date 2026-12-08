@@ -114,3 +114,20 @@ fn from_bonds_non_edge_errors() {
     let err = m.fragment_from_bonds([bond_edge(0, 2, Bond::Single, None)]);
     assert_eq!(err.unwrap_err(), SubgraphError::BondReferencesUnknownAtom(2));
 }
+
+#[test]
+fn component_fragments_follow_component_order() {
+    let salt: Smiles = "CCN(CC)CC.[Na+].CC(=O)[O-]".parse().unwrap();
+    let components = salt.connected_components();
+    let fragments: Vec<_> = components.fragments().collect();
+
+    let rendered: Vec<String> =
+        fragments.iter().map(|fragment| fragment.smiles().render()).collect();
+    assert_eq!(rendered, ["CCN(CC)CC", "[Na+]", "CC([O-])=O"]);
+    for (component, fragment) in fragments.iter().enumerate() {
+        let parents: Vec<usize> =
+            (0..fragment.atom_count()).map(|local| fragment.parent_id(local)).collect();
+        let expected: Vec<usize> = components.node_ids_of_component(component).collect();
+        assert_eq!(parents, expected, "component {component}");
+    }
+}
