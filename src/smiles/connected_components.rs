@@ -3,7 +3,7 @@ use geometric_traits::traits::{
     algorithms::connected_components::ConnectedComponentsResult as GeometricConnectedComponentsResult,
 };
 
-use super::{ConcreteAtoms, Smiles, SmilesAtomPolicy, WildcardAtoms, WildcardSmiles};
+use super::{ConcreteAtoms, Fragment, Smiles, SmilesAtomPolicy, WildcardAtoms, WildcardSmiles};
 use crate::atom::Atom;
 
 /// Connected-component view over a parsed [`Smiles`] graph.
@@ -12,6 +12,7 @@ use crate::atom::Atom;
 /// implementation, exposed here so callers do not need to depend on
 /// `geometric-traits` directly just to inspect disconnected fragments.
 pub struct SmilesComponents<'a, AtomPolicy: SmilesAtomPolicy = ConcreteAtoms> {
+    smiles: &'a Smiles<AtomPolicy>,
     inner: GeometricConnectedComponentsResult<'a, Smiles<AtomPolicy>, usize>,
 }
 
@@ -26,9 +27,10 @@ pub struct WildcardSmilesComponents<'a> {
 impl<'a, AtomPolicy: SmilesAtomPolicy> SmilesComponents<'a, AtomPolicy> {
     #[inline]
     pub(crate) const fn new(
+        smiles: &'a Smiles<AtomPolicy>,
         inner: GeometricConnectedComponentsResult<'a, Smiles<AtomPolicy>, usize>,
     ) -> Self {
-        Self { inner }
+        Self { smiles, inner }
     }
 
     /// Returns the number of connected components in the graph.
@@ -171,6 +173,32 @@ impl<'a, AtomPolicy: SmilesAtomPolicy> SmilesComponents<'a, AtomPolicy> {
     ) -> impl Iterator<Item = Atom> + '_ {
         self.inner.nodes_of_component(component_identifier)
     }
+
+    /// Returns each connected component as a standalone [`Fragment`], in
+    /// component order. Fragment atoms follow the order of
+    /// [`Self::node_ids_of_component`], so [`Fragment::parent_id`] maps them
+    /// back to the parent graph.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use smiles_rs::prelude::Smiles;
+    ///
+    /// let salt: Smiles = "CC(=O)[O-].[Na+]".parse()?;
+    /// let pieces: Vec<String> = salt
+    ///     .connected_components()
+    ///     .fragments()
+    ///     .map(|fragment| fragment.smiles().render())
+    ///     .collect();
+    ///
+    /// assert_eq!(pieces, ["CC([O-])=O", "[Na+]"]);
+    /// # Ok::<(), smiles_rs::SmilesErrorWithSpan>(())
+    /// ```
+    pub fn fragments(&self) -> impl Iterator<Item = Fragment<AtomPolicy>> + '_ {
+        (0..self.number_of_components()).map(move |component| {
+            self.smiles.fragment_from_valid_atoms(self.node_ids_of_component(component))
+        })
+    }
 }
 
 impl<'a> WildcardSmilesComponents<'a> {
@@ -261,7 +289,7 @@ impl<AtomPolicy: crate::smiles::SmilesAtomPolicy> Smiles<AtomPolicy> {
     pub fn connected_components(&self) -> SmilesComponents<'_, AtomPolicy> {
         let components = GeometricConnectedComponents::<usize>::connected_components(self)
             .expect("usize markers cannot overflow on a usize-indexed graph");
-        SmilesComponents::new(components)
+        SmilesComponents::new(self, components)
     }
 }
 

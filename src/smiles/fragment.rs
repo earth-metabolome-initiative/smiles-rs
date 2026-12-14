@@ -107,7 +107,33 @@ impl<AtomPolicy: SmilesAtomPolicy> Smiles<AtomPolicy> {
             }
             register_local(&mut parent_of_local, &mut local_of_parent, atom);
         }
+        Ok(self.induced_fragment(parent_of_local, local_of_parent))
+    }
 
+    /// Builds the induced fragment of atoms the caller already knows to be
+    /// valid atom ids of this graph.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any id is not a valid atom.
+    pub(crate) fn fragment_from_valid_atoms(
+        &self,
+        atoms: impl IntoIterator<Item = usize>,
+    ) -> Fragment<AtomPolicy> {
+        let mut parent_of_local = Vec::new();
+        let mut local_of_parent = vec![usize::MAX; self.nodes().len()];
+        for atom in atoms {
+            register_local(&mut parent_of_local, &mut local_of_parent, atom);
+        }
+        self.induced_fragment(parent_of_local, local_of_parent)
+    }
+
+    /// Keeps every parent bond whose two endpoints both have a local id.
+    fn induced_fragment(
+        &self,
+        parent_of_local: Vec<usize>,
+        local_of_parent: Vec<usize>,
+    ) -> Fragment<AtomPolicy> {
         let mut builder = BondMatrixBuilder::default();
         for ((row, column), entry) in self.bond_matrix.sparse_entries() {
             if row >= column {
@@ -122,7 +148,7 @@ impl<AtomPolicy: SmilesAtomPolicy> Smiles<AtomPolicy> {
                 .unwrap_or_else(|_| unreachable!("induced fragment preserves a simple graph"));
         }
 
-        Ok(self.finish_fragment(parent_of_local, local_of_parent, builder))
+        self.finish_fragment(parent_of_local, local_of_parent, builder)
     }
 
     /// Builds a fragment from a bond set (RDKit `PathToSubmol`): exactly the
