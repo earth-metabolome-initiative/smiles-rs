@@ -10,7 +10,7 @@ use super::{
     invariants::{AtomInvariant, bond_entry_code},
     rdkit_symm_sssr,
 };
-use crate::bond::{Bond, bond_edge::BondEdge};
+use crate::bond::Bond;
 
 /// Semantic double-bond stereo configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -45,15 +45,43 @@ impl DoubleBondStereoSide {
     }
 }
 
+/// Semantic `E`/`Z` stereo of one double bond.
+///
+/// Returned by [`Smiles::stereo_double_bonds`] for every stereo double bond
+/// of a molecule at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct DoubleBondStereoRecord {
-    double_bond: BondEdge,
+pub struct StereoDoubleBond {
     side_a: DoubleBondStereoSide,
     side_b: DoubleBondStereoSide,
     config: DoubleBondStereoConfig,
 }
 
-impl DoubleBondStereoRecord {
+impl StereoDoubleBond {
+    /// Returns the two atoms of the double bond, lower atom id first.
+    #[inline]
+    #[must_use]
+    pub fn atoms(self) -> (usize, usize) {
+        (self.side_a.endpoint, self.side_b.endpoint)
+    }
+
+    /// Returns the reference neighbours the configuration refers to.
+    ///
+    /// The first belongs to the first atom of [`Self::atoms`], the second to
+    /// the second, as [`Smiles::double_bond_stereo_atoms`] returns them for
+    /// the atoms in that order.
+    #[inline]
+    #[must_use]
+    pub fn reference_atoms(self) -> (usize, usize) {
+        (self.side_a.reference_atom, self.side_b.reference_atom)
+    }
+
+    /// Returns the configuration relative to [`Self::reference_atoms`].
+    #[inline]
+    #[must_use]
+    pub fn config(self) -> DoubleBondStereoConfig {
+        self.config
+    }
+
     #[must_use]
     pub(super) fn side_a(self) -> DoubleBondStereoSide {
         self.side_a
@@ -62,11 +90,6 @@ impl DoubleBondStereoRecord {
     #[must_use]
     pub(super) fn side_b(self) -> DoubleBondStereoSide {
         self.side_b
-    }
-
-    #[must_use]
-    pub(super) fn config(self) -> DoubleBondStereoConfig {
-        self.config
     }
 }
 
@@ -80,7 +103,6 @@ struct DirectionalNeighbor {
 struct DoubleBondStereoCandidate {
     endpoint_a: usize,
     endpoint_b: usize,
-    double_bond: BondEdge,
 }
 
 /// Atom count of the smallest ring whose double bonds can carry `E`/`Z`, as
@@ -128,7 +150,7 @@ fn cycle_contains_edge(cycle: &[usize], node_a: usize, node_b: usize) -> bool {
 
 impl<AtomPolicy: SmilesAtomPolicy> Smiles<AtomPolicy> {
     #[must_use]
-    pub(super) fn double_bond_stereo_records(&self) -> Vec<DoubleBondStereoRecord> {
+    pub(super) fn double_bond_stereo_records(&self) -> Vec<StereoDoubleBond> {
         let candidates = self.double_bond_stereo_candidates();
         if candidates.is_empty() {
             return Vec::new();
@@ -145,11 +167,11 @@ impl<AtomPolicy: SmilesAtomPolicy> Smiles<AtomPolicy> {
         &self,
         node_a: usize,
         node_b: usize,
-    ) -> Option<DoubleBondStereoRecord> {
+    ) -> Option<StereoDoubleBond> {
         let edge_key = crate::smiles::edge_key(node_a, node_b);
         self.double_bond_stereo_records().into_iter().find(|record| {
-            crate::smiles::edge_key(record.double_bond.source(), record.double_bond.target())
-                == edge_key
+            let (atom_a, atom_b) = record.atoms();
+            crate::smiles::edge_key(atom_a, atom_b) == edge_key
         })
     }
 
@@ -158,7 +180,7 @@ impl<AtomPolicy: SmilesAtomPolicy> Smiles<AtomPolicy> {
         &self,
         rooted_classes: &[usize],
         refined_classes: &[usize],
-    ) -> Vec<DoubleBondStereoRecord> {
+    ) -> Vec<StereoDoubleBond> {
         let candidates = self.double_bond_stereo_candidates();
         if candidates.is_empty() {
             return Vec::new();
@@ -172,7 +194,7 @@ impl<AtomPolicy: SmilesAtomPolicy> Smiles<AtomPolicy> {
         candidates: Vec<DoubleBondStereoCandidate>,
         rooted_classes: &[usize],
         refined_classes: &[usize],
-    ) -> Vec<DoubleBondStereoRecord> {
+    ) -> Vec<StereoDoubleBond> {
         candidates
             .into_iter()
             .filter_map(|candidate| {
@@ -197,12 +219,7 @@ impl<AtomPolicy: SmilesAtomPolicy> Smiles<AtomPolicy> {
                     DoubleBondStereoConfig::E
                 };
 
-                Some(DoubleBondStereoRecord {
-                    double_bond: candidate.double_bond,
-                    side_a,
-                    side_b,
-                    config,
-                })
+                Some(StereoDoubleBond { side_a, side_b, config })
             })
             .collect()
     }
@@ -216,13 +233,9 @@ impl<AtomPolicy: SmilesAtomPolicy> Smiles<AtomPolicy> {
         self.bond_matrix()
             .sparse_entries()
             .filter_map(|((row, column), entry)| {
-                (row < column && non_aromatic_double_bond(*entry)).then_some((
-                    row,
-                    column,
-                    entry.to_bond_edge(row, column),
-                ))
+                (row < column && non_aromatic_double_bond(*entry)).then_some((row, column))
             })
-            .filter_map(|(a, b, double_bond)| {
+            .filter_map(|(a, b)| {
                 if !self.double_bond_supports_semantic_stereo(a, b) {
                     return None;
                 }
@@ -231,7 +244,7 @@ impl<AtomPolicy: SmilesAtomPolicy> Smiles<AtomPolicy> {
                 if small_ring_bonds.contains(a, b) {
                     return None;
                 }
-                Some(DoubleBondStereoCandidate { endpoint_a: a, endpoint_b: b, double_bond })
+                Some(DoubleBondStereoCandidate { endpoint_a: a, endpoint_b: b })
             })
             .collect()
     }
@@ -653,7 +666,7 @@ where
 mod tests {
     use alloc::{string::ToString, vec::Vec};
 
-    use super::{DoubleBondStereoConfig, DoubleBondStereoRecord, Smiles};
+    use super::{DoubleBondStereoConfig, Smiles, StereoDoubleBond};
 
     type SemanticDoubleBondStereoSignature =
         ([usize; 2], [(usize, usize); 2], DoubleBondStereoConfig);
@@ -692,7 +705,7 @@ mod tests {
     fn double_bond_stereo_of_empty_graph_is_empty() {
         assert_eq!(
             Smiles::<crate::smiles::ConcreteAtoms>::new_for_policy().double_bond_stereo_records(),
-            [] as [DoubleBondStereoRecord; 0]
+            [] as [StereoDoubleBond; 0]
         );
     }
 
@@ -765,17 +778,14 @@ mod tests {
 
     #[test]
     fn double_bond_stereo_omits_non_stereogenic_ring_alkene() {
-        assert_eq!(
-            parse("C1CC/C=C/CC1").double_bond_stereo_records(),
-            [] as [DoubleBondStereoRecord; 0]
-        );
+        assert_eq!(parse("C1CC/C=C/CC1").double_bond_stereo_records(), [] as [StereoDoubleBond; 0]);
     }
 
     #[test]
     fn double_bond_stereo_omits_cumulene_like_directional_case() {
         assert_eq!(
             parse("C=C(=C/CO)/C#N").double_bond_stereo_records(),
-            [] as [DoubleBondStereoRecord; 0]
+            [] as [StereoDoubleBond; 0]
         );
     }
 

@@ -35,6 +35,7 @@ exclude_re = [
     "replace \\|\\| with && in Smiles<AtomPolicy>::symmetric_stereo_labeling$",
     # The bond matrix has no diagonal, and an automorphism maps distinct atoms to distinct atoms.
     "replace < with <= in Smiles<AtomPolicy>::numbering_relative_stereo$",
+    "replace < with <= in Smiles<AtomPolicy>::double_bond_stereo_candidates$",
     "replace > with >= in Smiles<AtomPolicy>::stereo_smallest_image_automorphism$",
     # Reading every raw direction bit the other way round relabels the points consistently, and any consistent
     # encoding gives a renumbering-invariant render.

@@ -16,13 +16,43 @@ mod preparation;
 use self::{
     chirality::{atom_with_chirality, canonical_stereo_neighbors_row, normalized_stereo_chirality},
     directional_bonds::{AtomBasedDoubleBondNormalization, atom_based_override_bond},
+    preparation::StereoNormalizationPreparation,
 };
 
 impl<AtomPolicy: crate::smiles::SmilesAtomPolicy> Smiles<AtomPolicy> {
     pub(crate) fn semantic_tetrahedral_chirality(&self, node_id: usize) -> Option<Chirality> {
         let chirality = self.node_by_id(node_id)?.chirality()?;
+        self.prepared_semantic_tetrahedral_chirality(
+            node_id,
+            chirality,
+            &self.stereo_normalization_preparation(),
+        )
+    }
+
+    /// Returns [`Self::semantic_tetrahedral_chirality`] of every atom, indexed
+    /// by atom id, from one whole-molecule preparation.
+    pub(crate) fn semantic_tetrahedral_chiralities(&self) -> Vec<Option<Chirality>> {
+        let mut chiralities = alloc::vec![None; self.atom_nodes.len()];
+        let mut preparation = None;
+        for (node_id, atom) in self.atom_nodes.iter().enumerate() {
+            let Some(chirality) = atom.chirality() else {
+                continue;
+            };
+            let preparation =
+                preparation.get_or_insert_with(|| self.stereo_normalization_preparation());
+            chiralities[node_id] =
+                self.prepared_semantic_tetrahedral_chirality(node_id, chirality, preparation);
+        }
+        chiralities
+    }
+
+    fn prepared_semantic_tetrahedral_chirality(
+        &self,
+        node_id: usize,
+        chirality: Chirality,
+        preparation: &StereoNormalizationPreparation,
+    ) -> Option<Chirality> {
         let parsed_neighbors = self.parsed_stereo_neighbors_row(node_id);
-        let preparation = self.stereo_normalization_preparation();
         let normalized_neighbors = canonical_stereo_neighbors_row(
             self,
             node_id,

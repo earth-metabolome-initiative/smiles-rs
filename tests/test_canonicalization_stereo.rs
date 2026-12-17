@@ -3,7 +3,7 @@
 mod canonicalization_common;
 
 use canonicalization_common::{assert_same_canonical_group, canonical_string};
-use smiles_rs::{Smiles, atom::bracketed::chirality::Chirality};
+use smiles_rs::{Smiles, WildcardSmiles, atom::bracketed::chirality::Chirality};
 
 #[test]
 fn canonicalize_preserves_relative_decalin_configurations() {
@@ -271,4 +271,38 @@ fn canonicalize_preserves_semantic_stereo_distinctions() {
     assert_ne!(canonical_string("F/C=C/F"), canonical_string("FC=CF"));
     assert_ne!(canonical_string("N[C@](Br)(O)C"), canonical_string("N[C@@](Br)(O)C"));
     assert_ne!(canonical_string("OC(Cl)=[C@]=C(C)F"), canonical_string("OC(Cl)=[C@@]=C(C)F"));
+}
+
+#[test]
+fn smarts_tetrahedral_chiralities_agree_with_single_atom_accessor() {
+    for (input, expected_centres) in [
+        ("F[C@H](Cl)Br", 1),
+        ("F[C@@H](Cl)Br", 1),
+        ("C[C@H](C)O", 0),
+        ("C[C@]C", 0),
+        ("CCO", 0),
+        ("C1CCC[C@H]2[C@@H]1CCCC2", 2),
+        ("C[C@H](CCCC(C)C)[C@H]1CC[C@@H]2[C@@]1(CC[C@H]3[C@H]2CC=C4[C@@]3(CC[C@@H](C4)O)C)C", 8),
+    ] {
+        let smiles: Smiles = input.parse().unwrap();
+        let chiralities = smiles.smarts_tetrahedral_chiralities();
+        let expected: Vec<_> = (0..smiles.nodes().len())
+            .map(|atom| smiles.smarts_tetrahedral_chirality(atom))
+            .collect();
+        assert_eq!(chiralities, expected, "{input}");
+        assert_eq!(chiralities.iter().flatten().count(), expected_centres, "{input}");
+    }
+}
+
+#[test]
+fn wildcard_smarts_tetrahedral_chiralities_agree_with_single_atom_accessor() {
+    for input in ["*[C@H](F)Cl", "*[C@@H](F)Cl"] {
+        let smiles: WildcardSmiles = input.parse().unwrap();
+        let chiralities = smiles.smarts_tetrahedral_chiralities();
+        let expected: Vec<_> = (0..smiles.nodes().len())
+            .map(|atom| smiles.smarts_tetrahedral_chirality(atom))
+            .collect();
+        assert_eq!(chiralities, expected, "{input}");
+        assert!(matches!(chiralities[1], Some(Chirality::TH(1 | 2))), "{input}");
+    }
 }
