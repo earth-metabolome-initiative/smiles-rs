@@ -3,7 +3,7 @@
 mod canonicalization_common;
 
 use canonicalization_common::{assert_same_canonical_group, canonical_string};
-use smiles_rs::{Smiles, atom::bracketed::chirality::Chirality};
+use smiles_rs::{Smiles, WildcardSmiles, atom::bracketed::chirality::Chirality};
 
 #[test]
 fn canonicalize_preserves_relative_decalin_configurations() {
@@ -291,5 +291,18 @@ fn smarts_tetrahedral_chiralities_agree_with_single_atom_accessor() {
             .collect();
         assert_eq!(chiralities, expected, "{input}");
         assert_eq!(chiralities.iter().flatten().count(), expected_centres, "{input}");
+    }
+}
+
+#[test]
+fn wildcard_smarts_tetrahedral_chiralities_agree_with_single_atom_accessor() {
+    for input in ["*[C@H](F)Cl", "*[C@@H](F)Cl"] {
+        let smiles: WildcardSmiles = input.parse().unwrap();
+        let chiralities = smiles.smarts_tetrahedral_chiralities();
+        let expected: Vec<_> = (0..smiles.nodes().len())
+            .map(|atom| smiles.smarts_tetrahedral_chirality(atom))
+            .collect();
+        assert_eq!(chiralities, expected, "{input}");
+        assert!(matches!(chiralities[1], Some(Chirality::TH(1 | 2))), "{input}");
     }
 }
