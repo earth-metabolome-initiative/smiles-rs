@@ -169,10 +169,19 @@ impl<AtomPolicy: SmilesAtomPolicy> Smiles<AtomPolicy> {
         node_b: usize,
     ) -> Option<StereoDoubleBond> {
         let edge_key = crate::smiles::edge_key(node_a, node_b);
-        self.double_bond_stereo_records().into_iter().find(|record| {
-            let (atom_a, atom_b) = record.atoms();
-            crate::smiles::edge_key(atom_a, atom_b) == edge_key
-        })
+        let candidate = self.double_bond_stereo_candidates().into_iter().find(|candidate| {
+            crate::smiles::edge_key(candidate.endpoint_a, candidate.endpoint_b) == edge_key
+        })?;
+
+        let refined_classes = self.stereo_neutral_refined_classes();
+        let rooted_classes = self.stereo_neutral_rooted_classes(&refined_classes);
+
+        self.double_bond_stereo_records_from_classes(
+            alloc::vec![candidate],
+            &rooted_classes,
+            &refined_classes,
+        )
+        .pop()
     }
 
     #[must_use]
