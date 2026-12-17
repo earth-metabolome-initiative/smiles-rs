@@ -100,3 +100,61 @@ fn wildcard_substituent_geometry_distinguishes_isomers() {
         }
     }
 }
+
+#[test]
+fn stereo_double_bonds_agree_with_single_bond_accessors() {
+    for (input, expected_count) in [
+        ("F/C(Cl)=C/Br", 1),
+        (r"F/C(Cl)=C\Br", 1),
+        ("CC=CC", 0),
+        ("F/C=C", 0),
+        ("F/C(F)=C/Br", 0),
+        (r"C\1CCCC/C=C1", 0),
+        ("C1CCCCC/C=C/1", 1),
+        ("C1CCC2CCCC/C=C/C2C1", 1),
+        ("F/C=C/1.Br1", 1),
+        ("Br1.F/C=C/1", 1),
+        (r"CC1=C(C(CCC1)(C)C)/C=C/C(=C/C=C/C(=C/CO)/C)/C", 4),
+        ("C[C@H](Cl)Br", 0),
+    ] {
+        let smiles: Smiles = input.parse().expect("valid SMILES");
+        let stereo_double_bonds = smiles.stereo_double_bonds();
+        assert_eq!(stereo_double_bonds.len(), expected_count, "{input}");
+        let mut bonds_with_stereo = 0;
+        for atom in 0..smiles.nodes().len() {
+            for other in smiles.edges_for_node(atom).filter_map(|edge| edge.other(atom)) {
+                let entry = stereo_double_bonds
+                    .iter()
+                    .find(|bond| bond.atoms() == (atom.min(other), atom.max(other)));
+                let reference_atoms = entry.map(|bond| {
+                    let (lower, higher) = bond.reference_atoms();
+                    if atom < other { (lower, higher) } else { (higher, lower) }
+                });
+                assert_eq!(
+                    smiles.double_bond_stereo_config(atom, other),
+                    entry.map(|bond| bond.config()),
+                    "{input} {atom}-{other}"
+                );
+                assert_eq!(
+                    smiles.double_bond_stereo_atoms(atom, other),
+                    reference_atoms,
+                    "{input} {atom}-{other}"
+                );
+                bonds_with_stereo += usize::from(entry.is_some());
+            }
+        }
+        assert_eq!(bonds_with_stereo, 2 * expected_count, "{input}");
+    }
+}
+
+#[test]
+fn wildcard_stereo_double_bonds_agree_with_single_bond_accessors() {
+    let smiles: WildcardSmiles = r"*/C(Cl)=C\Br".parse().expect("valid wildcard SMILES");
+    let [bond] = smiles.stereo_double_bonds()[..] else {
+        panic!("one stereo double bond expected");
+    };
+    let (left, right) = bond.atoms();
+    assert_eq!((left, right), (1, 3));
+    assert_eq!(smiles.double_bond_stereo_config(left, right), Some(bond.config()));
+    assert_eq!(smiles.double_bond_stereo_atoms(left, right), Some(bond.reference_atoms()));
+}

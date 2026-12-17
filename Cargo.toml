@@ -123,3 +123,7 @@ required-features = ["diesel-mysql", "diesel/mysql"]
 [[bench]]
 name = "explicit_hydrogens"
 harness = false
+
+[[bench]]
+name = "stereo_accessors"
+harness = false

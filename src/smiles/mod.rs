@@ -70,7 +70,7 @@ pub use self::{
     atom_environment::AtomEnvironment,
     canonicalization::SmilesCanonicalLabeling,
     connected_components::{SmilesComponents, WildcardSmilesComponents},
-    double_bond_stereo::DoubleBondStereoConfig,
+    double_bond_stereo::{DoubleBondStereoConfig, StereoDoubleBond},
     fragment::Fragment,
     geometric_traits_impl::{BondEntry, BondMatrix},
     kekulization::{KekulizationError, KekulizationMode},
@@ -790,6 +790,32 @@ impl<AtomPolicy: SmilesAtomPolicy> Smiles<AtomPolicy> {
         self.semantic_tetrahedral_chirality(atom_id)
     }
 
+    /// Returns [`Self::smarts_tetrahedral_chirality`] of every atom, indexed
+    /// by atom id.
+    ///
+    /// The whole-molecule stereo preparation runs once, where calling
+    /// [`Self::smarts_tetrahedral_chirality`] for each atom runs it once per
+    /// atom carrying chirality markup.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use smiles_rs::Smiles;
+    ///
+    /// let smiles: Smiles = "C[C@H](O)[C@@H](N)C(C)C".parse()?;
+    /// let chiralities = smiles.smarts_tetrahedral_chiralities();
+    /// assert_eq!(chiralities.len(), smiles.nodes().len());
+    /// assert_eq!(chiralities[1], smiles.smarts_tetrahedral_chirality(1));
+    /// assert!(chiralities[1].is_some() && chiralities[3].is_some());
+    /// assert_eq!(chiralities.iter().flatten().count(), 2);
+    /// # Ok::<(), smiles_rs::SmilesErrorWithSpan>(())
+    /// ```
+    #[inline]
+    #[must_use]
+    pub fn smarts_tetrahedral_chiralities(&self) -> Vec<Option<Chirality>> {
+        self.semantic_tetrahedral_chiralities()
+    }
+
     /// Reads tetrahedral orientation relative to caller-named neighbors.
     ///
     /// From `neighbors[0]`, `Some(true)` means anticlockwise neighbor order.
@@ -884,7 +910,7 @@ impl<AtomPolicy: SmilesAtomPolicy> Smiles<AtomPolicy> {
         node_b: usize,
     ) -> Option<DoubleBondStereoConfig> {
         self.double_bond_stereo_record(node_a, node_b)
-            .map(double_bond_stereo::DoubleBondStereoRecord::config)
+            .map(double_bond_stereo::StereoDoubleBond::config)
     }
 
     /// Returns ordered reference neighbours for the double-bond stereo label.
@@ -913,6 +939,36 @@ impl<AtomPolicy: SmilesAtomPolicy> Smiles<AtomPolicy> {
         } else {
             Some((side_b.reference_atom(), side_a.reference_atom()))
         }
+    }
+
+    /// Returns every double bond with semantic `E`/`Z` stereo.
+    ///
+    /// Each entry answers [`Self::double_bond_stereo_config`] and
+    /// [`Self::double_bond_stereo_atoms`] for its bond. The whole-molecule
+    /// stereo preparation runs once for all bonds, where those two accessors
+    /// run it once per call.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use smiles_rs::{DoubleBondStereoConfig, Smiles};
+    ///
+    /// let smiles: Smiles = r"F/C=C/C=C\Cl".parse()?;
+    /// let stereo_double_bonds = smiles.stereo_double_bonds();
+    /// assert_eq!(stereo_double_bonds.len(), 2);
+    /// for &bond in &stereo_double_bonds {
+    ///     let (left, right) = bond.atoms();
+    ///     assert_eq!(smiles.double_bond_stereo_config(left, right), Some(bond.config()));
+    ///     assert_eq!(smiles.double_bond_stereo_atoms(left, right), Some(bond.reference_atoms()));
+    /// }
+    /// assert_eq!(stereo_double_bonds[0].atoms(), (1, 2));
+    /// assert_eq!(stereo_double_bonds[0].config(), DoubleBondStereoConfig::E);
+    /// # Ok::<(), smiles_rs::SmilesErrorWithSpan>(())
+    /// ```
+    #[inline]
+    #[must_use]
+    pub fn stereo_double_bonds(&self) -> Vec<StereoDoubleBond> {
+        self.double_bond_stereo_records()
     }
 
     /// Returns the atoms and bonds that belong to at least one ring.
@@ -1820,6 +1876,13 @@ impl WildcardSmiles {
         self.inner.smarts_tetrahedral_chirality(atom_id)
     }
 
+    /// See [`Smiles::smarts_tetrahedral_chiralities`].
+    #[inline]
+    #[must_use]
+    pub fn smarts_tetrahedral_chiralities(&self) -> Vec<Option<Chirality>> {
+        self.inner.smarts_tetrahedral_chiralities()
+    }
+
     /// See [`Smiles::tetrahedral_neighbors_anticlockwise`].
     #[inline]
     #[must_use]
@@ -1847,6 +1910,13 @@ impl WildcardSmiles {
     #[must_use]
     pub fn double_bond_stereo_atoms(&self, node_a: usize, node_b: usize) -> Option<(usize, usize)> {
         self.inner.double_bond_stereo_atoms(node_a, node_b)
+    }
+
+    /// See [`Smiles::stereo_double_bonds`].
+    #[inline]
+    #[must_use]
+    pub fn stereo_double_bonds(&self) -> Vec<StereoDoubleBond> {
+        self.inner.stereo_double_bonds()
     }
 
     /// Returns the atoms and bonds that belong to at least one ring.
